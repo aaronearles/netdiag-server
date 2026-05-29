@@ -4,12 +4,13 @@ A lightweight, Dockerized web service providing multiple network diagnostic tool
 
 ## Features
 
-- **5 Network Diagnostic Tools:**
+- **6 Network Diagnostic Tools:**
   - Whois lookups (IPv4, IPv6, domains, ASN)
   - DNS queries (A, AAAA, MX, TXT, NS, CNAME, SOA, ANY)
   - Ping tests (ICMP with RTT statistics)
   - Port connectivity checks (TCP)
   - SSL certificate inspection
+  - Subdomain discovery (passive enumeration via subfinder)
 - RESTful API for all tools
 - Clean, modern web UI with tool tabs
 - Tool-specific caching with optimized TTLs
@@ -327,6 +328,54 @@ curl "http://localhost:3000/api/ssl/example.com?port=8443"
 
 **Cache TTL:** 24 hours
 **Rate Limit:** 30 requests/minute
+
+---
+
+### 6. Subdomain Discovery
+
+**GET /api/subdomains/:domain**
+
+Discover subdomains using passive enumeration via [subfinder](https://github.com/projectdiscovery/subfinder). Queries certificate transparency logs, DNS aggregators, and threat intelligence sources — no active scanning.
+
+**Examples:**
+
+```bash
+# Discover subdomains
+curl http://localhost:3000/api/subdomains/example.com
+```
+
+**Response:**
+
+```json
+{
+  "success": true,
+  "domain": "example.com",
+  "subdomains": [
+    { "host": "www.example.com", "source": "crtsh" },
+    { "host": "mail.example.com", "source": "hackertarget" }
+  ],
+  "count": 2,
+  "query_time_ms": 15234,
+  "cached": false,
+  "timestamp": "2026-05-29T10:00:00.000Z"
+}
+```
+
+Each subdomain includes a `source` field indicating which passive data provider discovered it:
+
+| Source | Provider | What it finds |
+|--------|----------|---------------|
+| `crtsh` | [crt.sh](https://crt.sh) (Sectigo) | Subdomains from publicly logged SSL/TLS certificates via Certificate Transparency logs |
+| `hackertarget` | [HackerTarget.com](https://hackertarget.com) | Aggregated DNS data from multiple public sources |
+| `submd` | [Subdomain Center](https://subdomain.center) | Aggregated subdomain data from various passive collectors |
+| `thc` | ThreatCrowd / ThreatMiner | Historical threat intelligence and DNS data |
+
+All sources are passive/public — no active scanning or probing is performed against the target domain.
+
+**Note:** Queries typically take 10-60 seconds. Only domain names are accepted (not IP addresses).
+
+**Cache TTL:** 24 hours
+**Rate Limit:** 20 requests/minute
 
 ---
 
