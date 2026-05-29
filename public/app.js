@@ -8,7 +8,8 @@ const toolTabs = {
     dns: document.getElementById('tool-dns'),
     ping: document.getElementById('tool-ping'),
     port: document.getElementById('tool-port'),
-    ssl: document.getElementById('tool-ssl')
+    ssl: document.getElementById('tool-ssl'),
+    subdomains: document.getElementById('tool-subdomains')
 };
 
 // DOM elements - Forms
@@ -17,7 +18,8 @@ const forms = {
     dns: document.getElementById('form-dns'),
     ping: document.getElementById('form-ping'),
     port: document.getElementById('form-port'),
-    ssl: document.getElementById('form-ssl')
+    ssl: document.getElementById('form-ssl'),
+    subdomains: document.getElementById('form-subdomains')
 };
 
 // DOM elements - UI
@@ -181,6 +183,9 @@ function displayParsedData(data, tool) {
             break;
         case 'ssl':
             renderSslData(data);
+            break;
+        case 'subdomains':
+            renderSubdomainsData(data);
             break;
         default:
             renderTable(data);
@@ -464,6 +469,70 @@ function renderSslData(data) {
     parsedData.appendChild(container);
 }
 
+function renderSubdomainsData(data) {
+    const container = document.createElement('div');
+    container.className = 'space-y-4';
+
+    const summaryDiv = document.createElement('div');
+    summaryDiv.className = 'bg-gray-50 dark:bg-gray-900 rounded p-4';
+    summaryDiv.innerHTML = `
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+            <div>
+                <div class="text-gray-600 dark:text-gray-400">Domain</div>
+                <div class="font-semibold text-gray-800 dark:text-gray-200">${escapeHtml(data.domain)}</div>
+            </div>
+            <div>
+                <div class="text-gray-600 dark:text-gray-400">Subdomains Found</div>
+                <div class="font-semibold text-gray-800 dark:text-gray-200">${data.count}</div>
+            </div>
+            <div>
+                <div class="text-gray-600 dark:text-gray-400">Query Time</div>
+                <div class="font-semibold text-gray-800 dark:text-gray-200">${data.query_time_ms ? (data.query_time_ms / 1000).toFixed(1) + 's' : 'N/A'}</div>
+            </div>
+        </div>
+    `;
+    container.appendChild(summaryDiv);
+
+    if (data.subdomains && data.subdomains.length > 0) {
+        const listDiv = document.createElement('div');
+        listDiv.innerHTML = '<h4 class="font-semibold text-gray-800 dark:text-gray-200 mb-2">Discovered Subdomains</h4>';
+
+        const table = document.createElement('table');
+        table.className = 'min-w-full divide-y divide-gray-200 dark:divide-gray-700';
+
+        const thead = document.createElement('thead');
+        thead.innerHTML = `
+            <tr>
+                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Subdomain</th>
+                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Source</th>
+            </tr>
+        `;
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        tbody.className = 'bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700';
+
+        data.subdomains.forEach(sub => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td class="px-4 py-2 text-sm font-mono text-gray-800 dark:text-gray-200">${escapeHtml(sub.host)}</td>
+                <td class="px-4 py-2 text-sm text-gray-600 dark:text-gray-400">
+                    <span class="px-2 py-0.5 bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded text-xs">${escapeHtml(sub.source)}</span>
+                </td>
+            `;
+            tbody.appendChild(row);
+        });
+
+        table.appendChild(tbody);
+        listDiv.appendChild(table);
+        container.appendChild(listDiv);
+    } else {
+        container.innerHTML += '<p class="text-gray-500 dark:text-gray-400">No subdomains discovered</p>';
+    }
+
+    parsedData.appendChild(container);
+}
+
 function displayRawData(raw) {
     if (!raw) {
         rawData.textContent = 'No raw output available';
@@ -614,6 +683,31 @@ async function performSslCheck(hostname, port) {
     }
 }
 
+async function performSubdomainLookup(domain) {
+    showLoading('Discovering subdomains... this may take up to 60 seconds');
+
+    try {
+        const response = await fetch(`/api/subdomains/${encodeURIComponent(domain)}`);
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            showError(data.error || 'Failed to discover subdomains');
+            return;
+        }
+
+        currentData = data;
+        displayMetadata('subdomains', data.domain, data.cached, data.timestamp);
+        displayParsedData(data, 'subdomains');
+        displayRawData(JSON.stringify(data.subdomains, null, 2));
+        showWarnings(data.warnings);
+        showResults();
+
+        addToRecentQueries('subdomains', domain);
+    } catch (error) {
+        showError(`Network error: ${error.message}`);
+    }
+}
+
 // Recent queries management
 function addToRecentQueries(tool, query) {
     let recent = getRecentQueries();
@@ -702,6 +796,10 @@ function displayRecentQueries() {
                     document.getElementById('ssl-port').value = sslPort || '443';
                     forms.ssl.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                     break;
+                case 'subdomains':
+                    document.getElementById('subdomains-domain').value = entry.query;
+                    forms.subdomains.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    break;
             }
         };
 
@@ -768,6 +866,12 @@ forms.ssl.addEventListener('submit', (e) => {
     const hostname = document.getElementById('ssl-hostname').value.trim();
     const port = parseInt(document.getElementById('ssl-port').value, 10) || 443;
     if (hostname) performSslCheck(hostname, port);
+});
+
+forms.subdomains.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const domain = document.getElementById('subdomains-domain').value.trim();
+    if (domain) performSubdomainLookup(domain);
 });
 
 // Event listeners - Clear buttons

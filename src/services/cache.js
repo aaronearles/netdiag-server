@@ -25,6 +25,11 @@ const caches = {
     stdTTL: 86400,
     checkperiod: 17280,
     useClones: false
+  }),
+  subdomains: new NodeCache({
+    stdTTL: 86400,
+    checkperiod: 17280,
+    useClones: false
   })
 };
 

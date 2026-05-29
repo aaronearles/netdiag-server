@@ -37,6 +37,7 @@ module.exports = {
   pingLimiter: mediumLimiter,
   portLimiter: fastLimiter,
   sslLimiter: mediumLimiter,
+  subdomainsLimiter: slowLimiter,
 
   defaultLimiter: fastLimiter
 };

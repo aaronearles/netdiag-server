@@ -5,6 +5,7 @@ const dnsRoutes = require('./src/routes/dns');
 const portRoutes = require('./src/routes/port');
 const pingRoutes = require('./src/routes/ping');
 const sslRoutes = require('./src/routes/ssl');
+const subdomainsRoutes = require('./src/routes/subdomains');
 const logger = require('./src/utils/logger');
 
 const app = express();
@@ -28,6 +29,7 @@ app.use('/api', dnsRoutes);
 app.use('/api', portRoutes);
 app.use('/api', pingRoutes);
 app.use('/api', sslRoutes);
+app.use('/api', subdomainsRoutes);
 
 app.use((req, res) => {
   res.status(404).json({

@@ -6,7 +6,14 @@ RUN apk add --no-cache \
     iputils \
     openssl \
     netcat-openbsd \
-    bash
+    bash \
+    unzip
+
+RUN wget -q https://github.com/projectdiscovery/subfinder/releases/download/v2.14.0/subfinder_2.14.0_linux_amd64.zip -O /tmp/subfinder.zip && \
+    unzip /tmp/subfinder.zip -d /tmp/subfinder && \
+    mv /tmp/subfinder/subfinder /usr/local/bin/ && \
+    chmod +x /usr/local/bin/subfinder && \
+    rm -rf /tmp/subfinder.zip /tmp/subfinder
 
 WORKDIR /app
 
