@@ -444,6 +444,7 @@ Configure the service using environment variables in `docker-compose.yml`:
 |----------|---------|-------------|
 | `PORT` | 3000 | Server port |
 | `NODE_ENV` | production | Environment mode |
+| `TRUST_PROXY` | 0 | Number of reverse proxies in front of the service, so rate limits and logs use the real client IP. Set to 1 behind Traefik (as in `docker-compose.yml`); leave at 0 if clients connect directly |
 | `WHOIS_TIMEOUT` | 30000 | Whois command timeout in milliseconds |
 
 **Tool-Specific Cache TTLs** (configured in `src/services/cache.js`):

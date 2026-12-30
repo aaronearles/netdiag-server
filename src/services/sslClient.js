@@ -1,18 +1,38 @@
-const { exec } = require('child_process');
-const { promisify } = require('util');
+const { execFile } = require('child_process');
+const net = require('net');
 const logger = require('../utils/logger');
 
-const execAsync = promisify(exec);
+// Run openssl without a shell, feeding `input` on stdin.
+// Resolves with stdout even on a non-zero exit when allowFailure is set:
+// s_client can exit non-zero after it has already printed the certificate.
+function runOpenssl(args, input, { timeout, allowFailure = false }) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('openssl', args, { timeout, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+      if (error && !(allowFailure && stdout.includes('-----BEGIN CERTIFICATE-----'))) {
+        reject(error.killed ? new Error(`Timed out after ${timeout} ms`) : error);
+      } else {
+        resolve(stdout);
+      }
+    });
+    child.stdin.on('error', () => {}); // EPIPE if openssl exits before reading
+    child.stdin.end(input);
+  });
+}
 
 async function getCertificateInfo(hostname, port = 443) {
   const timeout = 10000;
 
-  const command = `echo | openssl s_client -connect ${hostname}:${port} -servername ${hostname} 2>/dev/null | openssl x509 -noout -text`;
+  const address = net.isIPv6(hostname) ? `[${hostname}]` : hostname;
 
   try {
     logger.debug(`Fetching SSL certificate for: ${hostname}:${port}`);
 
-    const { stdout, stderr } = await execAsync(command, { timeout });
+    const handshake = await runOpenssl(
+      ['s_client', '-connect', `${address}:${port}`, '-servername', hostname],
+      '\n',
+      { timeout, allowFailure: true }
+    );
+    const stdout = await runOpenssl(['x509', '-noout', '-text'], handshake, { timeout });
 
     if (!stdout || stdout.trim().length === 0) {
       throw new Error('No certificate data received');

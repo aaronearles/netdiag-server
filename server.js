@@ -14,6 +14,14 @@ const logger = require('./src/utils/logger');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Number of reverse proxies in front of the app. Makes req.ip the real client
+// address for rate limiting. Leave unset when clients connect directly, or they
+// could spoof X-Forwarded-For.
+const trustProxy = parseInt(process.env.TRUST_PROXY || '0', 10);
+if (trustProxy > 0) {
+  app.set('trust proxy', trustProxy);
+}
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

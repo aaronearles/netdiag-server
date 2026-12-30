@@ -43,6 +43,7 @@ Each tool has distinct operational characteristics defined in middleware:
 **Rate Limits** (src/middleware/rateLimiter.js):
 - Fast (60/min): whois, dns, port
 - Medium (30/min): ping, ssl
+- Keyed on `req.ip`, which is the real client only when `TRUST_PROXY` matches the number of proxies (1 for Traefik)
 - Own limiters: http and myip (60/min), port batch (20/min), scan (10/min, one at a time)
 
 **Timeouts**:
