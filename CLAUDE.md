@@ -37,14 +37,19 @@ Each tool has distinct operational characteristics defined in middleware:
 - ping: 1 minute (latency fluctuates)
 - port: 1 minute (connectivity changes)
 - ssl: 24 hours (certificates stable)
+- myip: 1 minute
+- http, scan: never cached
 
 **Rate Limits** (src/middleware/rateLimiter.js):
 - Fast (60/min): whois, dns, port
 - Medium (30/min): ping, ssl
+- Own limiters: http and myip (60/min), port batch (20/min), scan (10/min, one at a time)
 
 **Timeouts**:
 - DNS: 5s
-- Port: 5s
+- Port: 5s (`?timeout=` 100-10000 ms)
+- HTTP probe: 10s (`?timeout=` 100-20000 ms)
+- Scan: 1.5s per port
 - Ping: (count × 2) + 5s
 - SSL: 10s
 - Whois: 30s
@@ -207,4 +212,5 @@ try {
 2. **Rate Limiter Import**: Import specific limiter: `const { dnsLimiter } = require('../middleware/rateLimiter')` not default export
 3. **Command Injection**: Always use `execFile` with argument array, never string concatenation
 4. **Timeout Configuration**: Each tool has different timeout requirements based on expected operation duration
-5. **Docker Compose v2**: Use `docker compose` (space) not `docker-compose` (hyphen) - the v1 command is deprecated
+5. **DNS Interception**: The LAN gateway answers all plain port 53 traffic, whatever server is addressed. Use DoH (`?resolver=1.1.1.1`) for true public answers
+6. **Docker Compose v2**: Use `docker compose` (space) not `docker-compose` (hyphen) - the v1 command is deprecated

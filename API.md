@@ -23,6 +23,10 @@ Replace `localhost` with your server hostname (e.g., `dockerint01`) in productio
   - [DNS Lookup](#dns-lookup)
   - [Ping Test](#ping-test)
   - [Port Check](#port-check)
+  - [Port Batch](#port-batch)
+  - [Port Scan](#port-scan)
+  - [HTTP Probe](#http-probe)
+  - [Egress IP](#egress-ip)
   - [SSL Certificate](#ssl-certificate)
 - [Field Normalization](#field-normalization)
 - [Response Formats](#response-formats)
@@ -42,6 +46,10 @@ Different tools have different rate limits based on resource usage:
 | DNS | 60 requests/minute | Per IP |
 | Ping | 30 requests/minute | Per IP |
 | Port | 60 requests/minute | Per IP |
+| Port batch | 20 requests/minute | Per IP |
+| Port scan | 10 requests/minute, one at a time | Per IP |
+| HTTP probe | 60 requests/minute | Per IP |
+| Egress IP | 60 requests/minute | Per IP |
 | SSL | 30 requests/minute | Per IP |
 
 When rate limit is exceeded, the API returns HTTP 429 with:
@@ -62,6 +70,8 @@ Results are cached to improve performance and reduce load on external services:
 | DNS | 5 minutes (300s) |
 | Ping | 1 minute (60s) |
 | Port | 1 minute (60s) |
+| Egress IP | 1 minute (60s) |
+| HTTP probe, port scan | Never cached |
 | SSL | 24 hours (86400s) |
 
 Cached responses include `"cached": true` in the response body.
@@ -337,6 +347,11 @@ Query DNS records for a hostname.
 
 - `type` (optional) - DNS record type (default: `A`)
   - Supported: `A`, `AAAA`, `MX`, `TXT`, `NS`, `CNAME`, `SOA`, `ANY`
+- `resolver` (optional) - DNS server to ask: an IP, a hostname, or `cloudflare`, `google`, `quad9`, `doh` (Cloudflare)
+- `transport` (optional, with `resolver`) - `doh` or `udp`. Cloudflare, Google and Quad9 default to `doh`; others to `udp`
+
+With `resolver`, the response also includes `resolver` and `transport`. If the local gateway intercepts
+port 53, `udp` answers come from the gateway whichever resolver is named; only `doh` answers are reliable.
 
 **Response:**
 
@@ -372,6 +387,9 @@ curl "http://localhost:3000/api/dns/google.com?type=TXT"
 
 # All records
 curl "http://localhost:3000/api/dns/google.com?type=ANY"
+
+# True public answer, bypassing local DNS interception
+curl "http://localhost:3000/api/dns/google.com?resolver=1.1.1.1"
 ```
 
 **Cache TTL:** 5 minutes
@@ -443,6 +461,11 @@ Check TCP port connectivity.
 - `host` (required) - IP address or hostname
 - `port` (required) - Port number (1-65535)
 
+**Query Parameters:**
+
+- `timeout` (optional) - Connect timeout in ms, 100-10000 (default 5000)
+- `nocache` (optional) - `1` to skip the cache and test now
+
 **Response:**
 
 ```json
@@ -451,8 +474,11 @@ Check TCP port connectivity.
   "host": "google.com",
   "port": 443,
   "open": true,
+  "state": "open",
+  "reason": null,
   "resolved_ip": "142.250.185.46",
   "response_time_ms": 42,
+  "timeout_ms": 5000,
   "cached": false,
   "timestamp": "2026-02-10T10:00:00.000Z"
 }
@@ -469,6 +495,144 @@ curl http://localhost:3000/api/port/8.8.8.8/22
 
 # Check custom port
 curl http://localhost:3000/api/port/example.com/8080
+
+# Fresh result, giving up after 1 second
+curl "http://localhost:3000/api/port/example.com/443?nocache=1&timeout=1000"
+```
+
+| `state` | Meaning | Typical `reason` |
+|---------|---------|------------------|
+| `open` | Connection accepted | `null` |
+| `closed` | Host actively refused | `ECONNREFUSED` |
+| `filtered` | No answer within the timeout | `ETIMEDOUT` |
+| `unreachable` | No route, or another network error | `EHOSTUNREACH`, `ENETUNREACH` |
+| `unresolved` | Hostname did not resolve (`resolved_ip` is `null`) | `ENOTFOUND` |
+
+**Cache TTL:** 1 minute
+**Rate Limit:** 60 requests/minute
+
+---
+
+### Port Batch
+
+Check up to 100 host/port pairs in one call. Results are in input order.
+
+**Endpoint:** `POST /api/port/batch`
+
+```bash
+curl -X POST http://localhost:3000/api/port/batch \
+  -H "Content-Type: application/json" \
+  -d '{"targets": ["google.com:443", {"host": "8.8.8.8", "port": 53}, "[::1]:22"], "timeout": 2000, "nocache": true}'
+```
+
+- `targets` (required) - Up to 100 of `"host:port"`, `"[ipv6]:port"` or `{"host", "port"}`
+- `timeout`, `nocache` (optional) - As for the single port check, applied to every target
+
+Returns `{"success": true, "count": 3, "results": [...]}`. Each result has the same fields as
+the single check; an invalid target gets `success: false` and an `error` without failing the batch.
+
+**Cache TTL:** 1 minute (per target, shared with the single check)
+**Rate Limit:** 20 requests/minute (a batch counts as 1)
+
+---
+
+### Port Scan
+
+Slow, bounded TCP connect scan. Only scan hosts you are authorized to test.
+
+**Endpoint:** `POST /api/scan`
+
+```bash
+curl -X POST http://localhost:3000/api/scan \
+  -H "Content-Type: application/json" \
+  -d '{"hosts": ["192.0.2.10", "192.0.2.11"], "ports": "22,80,443,8000-8010"}'
+```
+
+- `hosts` (required) - Up to 8 IPs or hostnames (no CIDR ranges)
+- `ports` (required) - Up to 64 ports, as a string or array of ports and ranges
+- `timeout` (optional) - Per-port timeout in ms, 100-3000 (default 1500)
+
+Each entry in `results` has `host`, `resolved_ip`, `open_ports`, and `ports`
+(`port`, `state`, `reason`, `response_time_ms`).
+
+At most 10 connections are open at once, so a full scan of silent hosts takes about 80 seconds at
+the default timeout and 155 at the maximum: set the client timeout accordingly. One scan runs at a
+time (others get HTTP 429), and disconnecting stops it. Results are never cached.
+
+**Rate Limit:** 10 requests/minute
+
+---
+
+### HTTP Probe
+
+Make one HTTP(S) request and report the status, redirect target and certificate. Redirects are not
+followed and the body is discarded.
+
+**Endpoint:** `GET /api/http`
+
+**Query Parameters:**
+
+- `url` (required) - `http://` or `https://` URL to connect to (URL-encode it if it has a query string)
+- `host` (optional) - `Host` header to send; also used as the TLS SNI
+- `sni` (optional) - Override the TLS SNI
+- `method` (optional) - `GET` (default) or `HEAD`
+- `timeout` (optional) - Overall timeout in ms, 100-20000 (default 10000)
+
+```bash
+# Where does this redirect?
+curl "http://localhost:3000/api/http?url=http://google.com/"
+
+# Test a site on a new server before moving DNS
+curl "http://localhost:3000/api/http?url=https://192.0.2.10/&host=www.example.com"
+```
+
+**Response:**
+
+```json
+{
+  "success": true,
+  "url": "https://192.0.2.10/",
+  "host": "www.example.com",
+  "sni": "www.example.com",
+  "method": "GET",
+  "remote_ip": "192.0.2.10",
+  "tls_version": "TLSv1.3",
+  "certificate": {
+    "subject": {"common_name": "www.example.com"},
+    "issuer": {"common_name": "Example CA", "organization": "Example"},
+    "validity": {"not_before": "...", "not_after": "...", "days_remaining": 60, "expired": false, "valid": true},
+    "subject_alt_names": ["www.example.com"],
+    "serial_number": "...",
+    "fingerprint_sha256": "...",
+    "trusted": true,
+    "trust_error": null
+  },
+  "response_time_ms": 53,
+  "status": 301,
+  "status_text": "Moved Permanently",
+  "location": "https://www.example.com/home",
+  "server": "nginx",
+  "timestamp": "2026-12-30T10:00:00.000Z"
+}
+```
+
+Any HTTP status, and any untrusted certificate (see `trust_error`), is still `success: true`. If no
+HTTP response arrives, the API returns HTTP 500 with `error` and `reason` (e.g. `ECONNREFUSED`), plus
+the certificate if the TLS handshake completed.
+
+**Cache TTL:** Never cached
+**Rate Limit:** 60 requests/minute
+
+---
+
+### Egress IP
+
+Public IP address that this server's tests come from.
+
+**Endpoint:** `GET /api/myip` (`?nocache=1` for a fresh lookup)
+
+```json
+{"success": true, "ip": "203.0.113.5", "source": "cloudflare", "cached": false, "timestamp": "..."}
 ```
 
 **Cache TTL:** 1 minute
@@ -636,6 +800,13 @@ netdiag whois -Targets @('8.8.8.8', '1.1.1.1') -Fields Organization,Country
 ```
 
 ## Changelog
+
+### Version 1.2.0 (2026-12-30)
+- Port check returns `state`, `reason` and `timeout_ms`, and accepts `?timeout=` and `?nocache=1`
+- Port check returns `resolved_ip: null` (previously the hostname) when the host does not resolve
+- Added `POST /api/port/batch`, `POST /api/scan`, `GET /api/http` and `GET /api/myip`
+- DNS lookup accepts `?resolver=` and `?transport=`, with DNS over HTTPS
+- Malformed JSON bodies return HTTP 400 instead of 500
 
 ### Version 1.1.0 (2026-02-10)
 - Added batch whois endpoint (`POST /api/whois/batch`)

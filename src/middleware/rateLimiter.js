@@ -38,6 +38,10 @@ module.exports = {
   portLimiter: fastLimiter,
   sslLimiter: mediumLimiter,
   subdomainsLimiter: slowLimiter,
+  portBatchLimiter: createLimiter(20),
+  httpLimiter: createLimiter(60),
+  myipLimiter: createLimiter(60),
+  scanLimiter: createLimiter(10),
 
   defaultLimiter: fastLimiter
 };

@@ -6,6 +6,9 @@ const portRoutes = require('./src/routes/port');
 const pingRoutes = require('./src/routes/ping');
 const sslRoutes = require('./src/routes/ssl');
 const subdomainsRoutes = require('./src/routes/subdomains');
+const httpRoutes = require('./src/routes/http');
+const myipRoutes = require('./src/routes/myip');
+const scanRoutes = require('./src/routes/scan');
 const logger = require('./src/utils/logger');
 
 const app = express();
@@ -30,6 +33,9 @@ app.use('/api', portRoutes);
 app.use('/api', pingRoutes);
 app.use('/api', sslRoutes);
 app.use('/api', subdomainsRoutes);
+app.use('/api', httpRoutes);
+app.use('/api', myipRoutes);
+app.use('/api', scanRoutes);
 
 app.use((req, res) => {
   res.status(404).json({
@@ -40,6 +46,15 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  // Client errors raised by middleware, e.g. malformed or oversized JSON
+  if (err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({
+      success: false,
+      error: err.type === 'entity.parse.failed' ? 'Malformed JSON in request body' : err.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+
   logger.error('Unhandled error', {
     error: err.message,
     stack: err.stack,

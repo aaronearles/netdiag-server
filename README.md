@@ -4,11 +4,13 @@ A lightweight, Dockerized web service providing multiple network diagnostic tool
 
 ## Features
 
-- **6 Network Diagnostic Tools:**
+- **8 Network Diagnostic Tools:**
   - Whois lookups (IPv4, IPv6, domains, ASN)
   - DNS queries (A, AAAA, MX, TXT, NS, CNAME, SOA, ANY)
   - Ping tests (ICMP with RTT statistics)
-  - Port connectivity checks (TCP)
+  - Port connectivity checks (TCP), single, batch or bounded scan
+  - HTTP probe (status, redirect, certificate, custom Host header)
+  - Egress IP lookup
   - SSL certificate inspection
   - Subdomain discovery (passive enumeration via subfinder)
 - RESTful API for all tools
@@ -252,6 +254,8 @@ curl http://localhost:3000/api/port/example.com/8080
   "host": "google.com",
   "port": 443,
   "open": true,
+  "state": "open",
+  "reason": null,
   "resolved_ip": "142.250.185.46",
   "response_time_ms": 42,
   "cached": false,
@@ -261,6 +265,21 @@ curl http://localhost:3000/api/port/example.com/8080
 
 **Cache TTL:** 1 minute
 **Rate Limit:** 60 requests/minute
+
+---
+
+### Port batch, port scan, HTTP probe, egress IP
+
+API only (not in the web UI). See [API.md](API.md) for parameters and limits.
+
+```bash
+curl -X POST http://localhost:3000/api/port/batch -H "Content-Type: application/json" \
+  -d '{"targets": ["google.com:443", "8.8.8.8:53"], "nocache": true}'
+curl -X POST http://localhost:3000/api/scan -H "Content-Type: application/json" \
+  -d '{"hosts": ["192.0.2.10"], "ports": "22,80,443,8000-8010"}'
+curl "http://localhost:3000/api/http?url=https://192.0.2.10/&host=www.example.com"
+curl http://localhost:3000/api/myip
+```
 
 ---
 
@@ -462,12 +481,17 @@ netdiag-server/
 │   │   ├── dns.js           # DNS API route
 │   │   ├── ping.js          # Ping API route
 │   │   ├── port.js          # Port check API route
+│   │   ├── scan.js          # Bounded port scan API route
+│   │   ├── http.js          # HTTP probe API route
+│   │   ├── myip.js          # Egress IP API route
 │   │   └── ssl.js           # SSL certificate API route
 │   ├── services/
 │   │   ├── whoisClient.js   # Whois query execution
 │   │   ├── dnsClient.js     # DNS query execution
 │   │   ├── pingClient.js    # Ping execution
 │   │   ├── portClient.js    # Port check execution
+│   │   ├── httpClient.js    # HTTP probe execution
+│   │   ├── myipClient.js    # Egress IP lookup
 │   │   ├── sslClient.js     # SSL certificate retrieval
 │   │   ├── parser.js        # Whois output parser
 │   │   └── cache.js         # Multi-tool caching

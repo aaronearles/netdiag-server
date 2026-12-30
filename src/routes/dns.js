@@ -38,14 +38,36 @@ router.get('/dns/:hostname', dnsLimiter, async (req, res) => {
     });
   }
 
-  const cacheKey = `${hostname}:${type}`;
+  const { resolver: resolverParam, transport } = req.query;
+
+  if (resolverParam !== undefined && !validateHostname(resolverParam)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid resolver. Must be an IP address, a hostname, or one of: cloudflare, google, quad9, doh',
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  if (transport !== undefined && (!resolverParam || !['udp', 'doh'].includes(transport))) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid transport. Must be udp or doh, and requires resolver',
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  const resolver = dnsClient.selectResolver(resolverParam, transport);
+  const resolverInfo = resolver ? { resolver: resolver.server, transport: resolver.transport } : {};
+  const cacheKey = resolver
+    ? `${hostname}:${type}:${resolver.transport}:${resolver.server}`
+    : `${hostname}:${type}`;
 
   try {
     let cachedData = cache.get('dns', cacheKey);
 
     if (cachedData) {
       const responseTime = Date.now() - startTime;
-      logger.info('DNS request', { hostname, type, ip: req.ip, cached: true, responseTime });
+      logger.info('DNS request', { hostname, type, ...resolverInfo, ip: req.ip, cached: true, responseTime });
 
       return res.json({
         success: true,
@@ -53,13 +75,14 @@ router.get('/dns/:hostname', dnsLimiter, async (req, res) => {
         type: cachedData.queryType || type,
         records: cachedData.records,
         is_reverse_lookup: cachedData.isReverseLookup || false,
+        ...resolverInfo,
         query_time_ms: responseTime,
         cached: true,
         timestamp: new Date().toISOString()
       });
     }
 
-    const result = await dnsClient.queryDNS(hostname, type);
+    const result = await dnsClient.queryDNS(hostname, type, resolver);
 
     if (!result.success) {
       const responseTime = Date.now() - startTime;
@@ -87,7 +110,7 @@ router.get('/dns/:hostname', dnsLimiter, async (req, res) => {
     cache.set('dns', cacheKey, dataToCache);
 
     const responseTime = Date.now() - startTime;
-    logger.info('DNS request', { hostname, type, ip: req.ip, cached: false, responseTime, isReverseLookup: result.isReverseLookup });
+    logger.info('DNS request', { hostname, type, ...resolverInfo, ip: req.ip, cached: false, responseTime, isReverseLookup: result.isReverseLookup });
 
     return res.json({
       success: true,
@@ -95,6 +118,7 @@ router.get('/dns/:hostname', dnsLimiter, async (req, res) => {
       type: result.queryType,
       records: result.records,
       is_reverse_lookup: result.isReverseLookup || false,
+      ...resolverInfo,
       query_time_ms: responseTime,
       cached: false,
       timestamp: new Date().toISOString()

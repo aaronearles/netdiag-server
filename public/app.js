@@ -317,7 +317,7 @@ function renderPortData(data) {
 
     const statusColor = data.open ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400';
     const statusIcon = data.open ? '✓' : '✗';
-    const statusText = data.open ? 'OPEN' : 'CLOSED';
+    const statusText = (data.state || (data.open ? 'open' : 'closed')).toUpperCase();
 
     container.innerHTML = `
         <div class="text-4xl mb-2 ${statusColor}">${statusIcon}</div>
@@ -325,6 +325,7 @@ function renderPortData(data) {
         <div class="space-y-2 text-sm text-gray-700 dark:text-gray-300">
             <div><span class="font-medium">Host:</span> ${escapeHtml(data.host)}</div>
             <div><span class="font-medium">Port:</span> ${data.port}</div>
+            ${data.reason ? `<div><span class="font-medium">Reason:</span> ${escapeHtml(data.reason)}</div>` : ''}
             ${data.resolved_ip ? `<div><span class="font-medium">Resolved IP:</span> ${escapeHtml(data.resolved_ip)}</div>` : ''}
             ${data.response_time_ms !== undefined ? `<div><span class="font-medium">Response Time:</span> ${data.response_time_ms} ms</div>` : ''}
         </div>
@@ -646,7 +647,7 @@ async function performPortCheck(host, port) {
 
         const warnings = [];
         if (!data.open) {
-            warnings.push(`Port ${port} is closed or filtered on ${host}`);
+            warnings.push(`Port ${port} is ${data.state || 'closed or filtered'} on ${host}`);
         }
         showWarnings(warnings);
 

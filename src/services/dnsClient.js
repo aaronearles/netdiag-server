@@ -38,7 +38,29 @@ function expandIPv6(ip) {
   return ip.split(':').map(seg => seg.padStart(4, '0')).join(':');
 }
 
-async function queryDNS(hostname, type = 'A') {
+// Public resolvers that offer DNS over HTTPS on the same address
+const DOH_RESOLVERS = ['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9', '149.112.112.112',
+  'cloudflare-dns.com', 'one.one.one.one', 'dns.google', 'dns.quad9.net'];
+const RESOLVER_ALIASES = { cloudflare: '1.1.1.1', google: '8.8.8.8', quad9: '9.9.9.9', doh: '1.1.1.1' };
+
+// Well-known public resolvers default to DoH, because plain port 53 traffic can
+// be intercepted by the local gateway and answered by a different resolver.
+function selectResolver(resolver, transport) {
+  if (!resolver) return null;
+  const lower = resolver.toLowerCase();
+  const server = Object.hasOwn(RESOLVER_ALIASES, lower) ? RESOLVER_ALIASES[lower] : lower;
+  return { server, transport: transport || (DOH_RESOLVERS.includes(server) ? 'doh' : 'udp') };
+}
+
+function resolverArgs({ server, transport }) {
+  const args = [`@${server}`, '+time=2', '+tries=2'];
+  // +tls-ca verifies the resolver's certificate against the system CA store
+  if (transport === 'doh') args.push('+https', '+tls-ca', `+tls-hostname=${server}`);
+  return args;
+}
+
+// resolver: result of selectResolver(), or null for the system resolver
+async function queryDNS(hostname, type = 'A', resolver = null) {
   const timeout = 5000;
   const validTypes = ['A', 'AAAA', 'MX', 'TXT', 'NS', 'CNAME', 'SOA', 'ANY', 'PTR'];
 
@@ -60,7 +82,7 @@ async function queryDNS(hostname, type = 'A') {
   try {
     logger.debug(`Executing DNS query for: ${queryHostname} type ${queryType}`);
 
-    const { stdout, stderr } = await execFileAsync('dig', ['+short', queryHostname, queryType], {
+    const { stdout, stderr } = await execFileAsync('dig', [...(resolver ? resolverArgs(resolver) : []), '+short', queryHostname, queryType], {
       timeout,
       maxBuffer: 1024 * 1024
     });
@@ -69,7 +91,10 @@ async function queryDNS(hostname, type = 'A') {
       logger.warn(`DNS stderr output for ${hostname}`, { stderr: stderr.trim() });
     }
 
-    if (!stdout || stdout.trim().length === 0) {
+    // dig reports retries and transport errors as ';;' comment lines on stdout
+    const answer = stdout.split('\n').filter(line => !line.startsWith(';')).join('\n');
+
+    if (answer.trim().length === 0) {
       return {
         success: false,
         error: 'No DNS records found',
@@ -77,7 +102,7 @@ async function queryDNS(hostname, type = 'A') {
       };
     }
 
-    const records = parseDigOutput(stdout, queryType);
+    const records = parseDigOutput(answer, queryType);
 
     return {
       success: true,
@@ -94,7 +119,9 @@ async function queryDNS(hostname, type = 'A') {
 
     return {
       success: false,
-      error: error.message,
+      error: resolver && (error.code === 9 || error.killed)
+        ? `No reply from resolver ${resolver.server} over ${resolver.transport}`
+        : error.message,
       records: []
     };
   }
@@ -144,4 +171,4 @@ function parseDigOutput(output, type) {
   }
 }
 
-module.exports = { queryDNS };
+module.exports = { queryDNS, selectResolver };

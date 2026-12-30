@@ -26,6 +26,11 @@ const caches = {
     checkperiod: 17280,
     useClones: false
   }),
+  myip: new NodeCache({
+    stdTTL: 60,
+    checkperiod: 12,
+    useClones: false
+  }),
   subdomains: new NodeCache({
     stdTTL: 86400,
     checkperiod: 17280,

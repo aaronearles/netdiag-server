@@ -128,8 +128,27 @@ function validateDNSRecordType(type) {
 }
 
 function validatePort(port) {
+  if (!/^\d{1,5}$/.test(String(port))) {
+    return false;
+  }
   const portNum = parseInt(port, 10);
-  return !isNaN(portNum) && portNum >= 1 && portNum <= 65535;
+  return portNum >= 1 && portNum <= 65535;
+}
+
+// Returns the default when unset, or null when not an integer within [min, max]
+function parseTimeout(value, defaultMs, min, max) {
+  if (value === undefined || value === null || value === '') {
+    return defaultMs;
+  }
+  if (!/^\d{1,6}$/.test(String(value))) {
+    return null;
+  }
+  const ms = parseInt(value, 10);
+  return ms >= min && ms <= max ? ms : null;
+}
+
+function parseFlag(value) {
+  return value === true || ['1', 'true', 'yes'].includes(String(value).toLowerCase());
 }
 
 function validatePingCount(count) {
@@ -155,6 +174,8 @@ module.exports = {
   validateHostname,
   validateDNSRecordType,
   validatePort,
+  parseTimeout,
+  parseFlag,
   validatePingCount,
   sanitizeInput,
   hasShellMetacharacters
